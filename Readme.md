@@ -24,11 +24,12 @@
 7. [Putting It Together: The Mini-Gzip Pipeline](#7-putting-it-together-the-mini-gzip-pipeline)
 8. [Bit-Level I/O: The Part Beginners Get Wrong](#8-bit-level-io-the-part-beginners-get-wrong)
 9. [The File Format](#9-the-file-format)
-10. [Handling the Tricky Edge Cases](#10-handling-the-tricky-edge-cases)
-11. [Project Structure](#11-project-structure)
-12. [How to Build and Run](#12-how-to-build-and-run)
-13. [Testing and Benchmarks](#13-testing-and-benchmarks)
-14. [Glossary](#14-glossary)
+10. [Sharing & Transmitting Compressed Files](#10-sharing--transmitting-compressed-files)
+11. [Handling the Tricky Edge Cases](#11-handling-the-tricky-edge-cases)
+12. [Project Structure](#12-project-structure)
+13. [How to Build and Run](#13-how-to-build-and-run)
+14. [Testing and Benchmarks](#14-testing-and-benchmarks)
+15. [Glossary](#15-glossary)
 
 ---
 
@@ -531,7 +532,122 @@ A compressed `.mgz` file is not just the bitstream — it needs a **header** so 
 
 ---
 
-## 10. Handling the Tricky Edge Cases
+## 10. Sharing & Transmitting Compressed Files
+
+A natural question: *once I compress a file, can I only decompress it on my own computer — or can I send it to someone else and have them decompress it too?*
+
+**The answer: you can send it to anyone, anywhere, and they can decompress it back to the exact original.** This is exactly how `gzip`, `.zip`, and every download you've ever unzipped work. But there's one crucial condition, and understanding it explains the *entire* reason the file has a header.
+
+### The one rule that makes it work
+
+> **The compressed file must be *self-contained* — it must carry inside it everything the decompressor needs. Nothing can be left behind on your machine.**
+
+### The common misconception
+
+Beginners often imagine decompression works like this — and it does **not**:
+
+```
+❌ WRONG mental model:
+
+  Your computer                          Friend's computer
+  ┌──────────────┐                       ┌──────────────┐
+  │ original.txt │                       │              │
+  │ huffman tree │  ── sends only bits ─▶│  ??? has no  │
+  │ code lengths │                       │  idea what   │
+  │              │                       │  the bits    │
+  └──────────────┘                       │  mean!       │
+                                         └──────────────┘
+```
+
+If you send *only the packed bits* `100011...`, the friend is helpless: they don't know that `100` = `B`, `0` = `C`, etc. That knowledge (the Huffman codes) lived only on *your* computer. The bits are meaningless without it.
+
+### The correct picture: the file carries its own "instructions"
+
+A proper compressed file is like **flat-pack furniture**: the box contains both the parts *and* the assembly instructions. You never have to phone the factory. Our header *is* those instructions:
+
+```
+✅ CORRECT — the .mgz file is self-contained:
+
+  ┌─────────────────────────────────────────┐
+  │            output.mgz file                │
+  │                                           │
+  │   HEADER  (the "instructions"):           │
+  │     • magic number "MGZ1"                 │
+  │     • original file size                  │
+  │     • the code lengths ──┐                │
+  │                          │ everything the │
+  │   PAYLOAD:               │ decoder needs  │
+  │     • packed bitstream ──┘ is right here  │
+  └─────────────────────────────────────────┘
+```
+
+Because the header and the payload travel together *inside the one file*, whoever receives it has 100% of what they need. Your computer, your program's memory, your original file — none of it is required anymore. **The file stands alone.**
+
+### A transfer, walked through end to end
+
+Say you compress `report.txt` and send it to a friend.
+
+**Step 1 — You compress (on your computer):**
+
+```
+report.txt  ──▶  [ your mgz program ]  ──▶  report.mgz
+  1.0 MB                                      380 KB
+```
+
+Your program writes into `report.mgz`: the magic number, the original size (`1,048,576`), the canonical code lengths, and the 380 KB bitstream.
+
+**Step 2 — You transmit it.** Send `report.mgz` by **any** method — it's just an ordinary file of bytes:
+
+- 📧 Email attachment  💬 Slack / WhatsApp  ☁️ Google Drive / Dropbox  🔗 a download link  🔌 a USB stick
+
+The transport has no idea it's "compressed data" — to it, it's just 380 KB of bytes, as portable as a photo. Nothing about compression is "local."
+
+**Step 3 — Your friend decompresses (on *their* computer):**
+
+```
+report.mgz  ──▶  [ mgz program ]  ──▶  report.txt
+  380 KB                                 1.0 MB  (byte-for-byte identical)
+```
+
+Using *only* what's inside the file, the decompressor:
+
+1. **Reads the magic number** `"MGZ1"` → confirms it understands the format (and rejects unrelated/corrupt files).
+2. **Reads the original size** → knows to output exactly that many bytes, then stop (this is how it ignores the padding bits from [Section 8](#8-bit-level-io-the-part-beginners-get-wrong)).
+3. **Reads the code lengths** → regenerates the *exact same* canonical Huffman codes you used. This is the payoff of canonical Huffman: the friend rebuilds identical codes from the lengths alone — you never had to send the tree itself.
+4. **Reads the bitstream** and decodes it bit by bit into bytes.
+5. **(With LZ77)** expands any `(distance, length)` back-references by copying earlier bytes.
+
+Out comes a perfect copy of the original. ✓
+
+### What the other person actually needs
+
+| They need... | They do **not** need... |
+|---|---|
+| A program that understands the format (your `mgz` tool, or a compatible one) | Your original file |
+| | Your computer or your program's memory |
+| | Your Huffman tree (it's rebuilt from the lengths in the header) |
+| | To be online or connected to you |
+
+That's it. Hand them the `.mgz` file and the decompressor, and they are fully independent — exactly like downloading a `.zip` from a website whose server compressed it long ago and has no further involvement.
+
+### An analogy to make it stick
+
+Compression is like a **secret code with a decoder key**:
+
+- Send the coded message but keep the key at home → the recipient is stuck. *(The beginner mistake: sending only the bitstream.)*
+- Tuck a copy of the key **inside the envelope** → anyone who opens it can decode the message. *(This is the header — it rides along inside every compressed file.)*
+
+### Two important practical notes
+
+**1. Compatibility.** Your `.mgz` files can be decompressed by *your* program on any operating system (Windows, Mac, Linux — bytes are bytes). They are **not** decompressable by standard `gzip`, because `.mgz` is your own custom format. Making real `gunzip` open your files would require emitting a spec-exact DEFLATE + gzip header — the "real gzip compatibility" stretch goal. For learning and portfolio purposes, your own format is perfect and much easier to debug.
+
+**2. Compression is not encryption.** The header makes the file *readable by anyone who has the tool* — it does **not** make it *secret*. Compression saves space; it does not protect privacy. If the data must be private in transit, compress **and then** encrypt — and always in that order, because encrypted data looks random and won't compress afterward.
+
+> **In one sentence:** because every compressed file carries its own header (code lengths + original size), it is completely self-contained and portable — you can send it to anyone, anywhere, by any means, and their copy of the tool rebuilds your original exactly, with no help from you or your computer.
+
+---
+
+## 11. Handling the Tricky Edge Cases
 
 A "very good" project handles the cases where naive ones crash. These are the classics:
 
@@ -549,7 +665,7 @@ Process the file in **blocks/chunks** rather than loading it all at once. Each b
 
 ---
 
-## 11. Project Structure
+## 12. Project Structure
 
 ```
 mini-gzip/
@@ -583,7 +699,7 @@ mini-gzip/
 
 ---
 
-## 12. How to Build and Run
+## 13. How to Build and Run
 
 This project uses **CMake** (a standard C++ build tool) and requires a **C++17** compiler.
 
@@ -612,7 +728,7 @@ mgz --help                          Show usage
 
 ---
 
-## 13. Testing and Benchmarks
+## 14. Testing and Benchmarks
 
 **Correctness is everything** in a compressor. A single wrong bit corrupts the whole file. Test aggressively:
 
@@ -633,7 +749,7 @@ You won't *beat* `gzip` (it's decades of tuning), but landing within ~10–20% s
 
 ---
 
-## 14. Glossary
+## 15. Glossary
 
 | Term | Meaning |
 |------|---------|

@@ -7,9 +7,11 @@
 
 namespace huff {
 
+using std::array;
+
 // The length (in bits) of each symbol's Huffman code, indexed by byte value.
 // A length of 0 means the symbol does not appear in the input.
-using CodeLengths = std::array<uint8_t, 256>;
+using CodeLengths = array<uint8_t, 256>;
 
 // Builds a Huffman tree from the frequencies and returns the resulting code
 // length for every symbol. We only need the lengths here; the actual code bits

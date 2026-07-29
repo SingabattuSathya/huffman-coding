@@ -6,13 +6,23 @@
 
 namespace huff {
 
+using std::make_heap;
+using std::make_unique;
+using std::pop_heap;
+using std::push_heap;
+using std::unique_ptr;
+using std::vector;
+
+// Note: std::move stays qualified on purpose. Compilers warn about an
+// unqualified move() (it's an easy source of bugs), so we keep the std:: here.
+
 namespace {
 
 struct Node {
     uint64_t freq;
     int order;   // tie-breaker so the tree is built deterministically
-    std::unique_ptr<Node> left;
-    std::unique_ptr<Node> right;
+    unique_ptr<Node> left;
+    unique_ptr<Node> right;
 
     bool isLeaf() const { return !left && !right; }
 };
@@ -21,8 +31,8 @@ struct Node {
 // frequency, then lowest order) should compare as greatest so that std::pop_heap
 // moves it to the back where we can pull it off. Equal frequencies fall back to
 // the order value to keep the build deterministic.
-bool higherPriority(const std::unique_ptr<Node>& a,
-                    const std::unique_ptr<Node>& b) {
+bool higherPriority(const unique_ptr<Node>& a,
+                    const unique_ptr<Node>& b) {
     if (a->freq != b->freq) {
         return a->freq > b->freq;
     }
@@ -30,9 +40,9 @@ bool higherPriority(const std::unique_ptr<Node>& a,
 }
 
 // Pop the smallest node out of the heap and return it.
-std::unique_ptr<Node> popMin(std::vector<std::unique_ptr<Node>>& heap) {
-    std::pop_heap(heap.begin(), heap.end(), higherPriority);
-    std::unique_ptr<Node> node = std::move(heap.back());
+unique_ptr<Node> popMin(vector<unique_ptr<Node>>& heap) {
+    pop_heap(heap.begin(), heap.end(), higherPriority);
+    unique_ptr<Node> node = std::move(heap.back());
     heap.pop_back();
     return node;
 }
@@ -55,10 +65,10 @@ CodeLengths buildCodeLengths(const FrequencyTable& freq) {
 
     // One leaf per symbol that actually appears. For a leaf, `order` doubles as
     // the symbol value (0..255).
-    std::vector<std::unique_ptr<Node>> heap;
+    vector<unique_ptr<Node>> heap;
     for (int sym = 0; sym < 256; sym++) {
         if (freq[sym] > 0) {
-            auto leaf = std::make_unique<Node>();
+            auto leaf = make_unique<Node>();
             leaf->freq = freq[sym];
             leaf->order = sym;
             heap.push_back(std::move(leaf));
@@ -74,7 +84,7 @@ CodeLengths buildCodeLengths(const FrequencyTable& freq) {
         return lengths;
     }
 
-    std::make_heap(heap.begin(), heap.end(), higherPriority);
+    make_heap(heap.begin(), heap.end(), higherPriority);
 
     // Merge the two lowest-frequency nodes until a single tree remains. Internal
     // nodes take order values from 256 up so they never collide with leaves.
@@ -83,14 +93,14 @@ CodeLengths buildCodeLengths(const FrequencyTable& freq) {
         auto a = popMin(heap);
         auto b = popMin(heap);
 
-        auto parent = std::make_unique<Node>();
+        auto parent = make_unique<Node>();
         parent->freq = a->freq + b->freq;
         parent->order = nextOrder++;
         parent->left = std::move(a);
         parent->right = std::move(b);
 
         heap.push_back(std::move(parent));
-        std::push_heap(heap.begin(), heap.end(), higherPriority);
+        push_heap(heap.begin(), heap.end(), higherPriority);
     }
 
     collectLengths(heap.front().get(), 0, lengths);

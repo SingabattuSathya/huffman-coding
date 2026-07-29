@@ -1,11 +1,15 @@
 #include <iostream>
 #include <string>
 
+using std::cerr;
+using std::cout;
+using std::string;
+
 static void printUsage() {
-    std::cout << "Usage:\n"
-              << "  huff compress   <input> <output>\n"
-              << "  huff decompress <input> <output>\n"
-              << "  huff --help\n";
+    cout << "Usage:\n"
+         << "  huff compress   <input> <output>\n"
+         << "  huff decompress <input> <output>\n"
+         << "  huff --help\n";
 }
 
 int main(int argc, char* argv[]) {
@@ -14,7 +18,7 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    std::string command = argv[1];
+    string command = argv[1];
 
     if (command == "--help" || command == "-h") {
         printUsage();
@@ -22,7 +26,7 @@ int main(int argc, char* argv[]) {
     }
 
     // compress / decompress are added in a later step.
-    std::cerr << "huff: unknown command '" << command << "'\n\n";
+    cerr << "huff: unknown command '" << command << "'\n\n";
     printUsage();
     return 1;
 }

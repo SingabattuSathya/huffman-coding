@@ -14,7 +14,8 @@ add_library(huffcore
     src/bitio/BitReader.cpp
     src/io/FileIO.cpp
     src/huffman/Frequencies.cpp
-    src/huffman/HuffmanTree.cpp)
+    src/huffman/HuffmanTree.cpp
+    src/huffman/CanonicalHuffman.cpp)
 target_include_directories(huffcore PUBLIC src)
 
 add_executable(huff src/main.cpp)
@@ -41,3 +42,7 @@ add_test(NAME frequencies COMMAND test_frequencies)
 add_executable(test_huffmantree tests/test_huffmantree.cpp)
 target_link_libraries(test_huffmantree PRIVATE huffcore)
 add_test(NAME huffmantree COMMAND test_huffmantree)
+
+add_executable(test_canonical tests/test_canonical.cpp)
+target_link_libraries(test_canonical PRIVATE huffcore)
+add_test(NAME canonical COMMAND test_canonical)

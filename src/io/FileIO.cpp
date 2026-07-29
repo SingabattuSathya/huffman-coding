@@ -1,23 +1,29 @@
 #include "io/FileIO.h"
 
 #include <fstream>
+#include <iterator>
 
 namespace huff {
 
-bool readFile(const std::string& path, std::vector<uint8_t>& out) {
-    std::ifstream in(path, std::ios::binary);
+using std::ifstream;
+using std::ios;
+using std::istreambuf_iterator;
+using std::ofstream;
+
+bool readFile(const string& path, vector<uint8_t>& out) {
+    ifstream in(path, ios::binary);
     if (!in) {
         return false;
     }
 
     // Read everything from the current position to the end in one go.
-    out.assign(std::istreambuf_iterator<char>(in),
-               std::istreambuf_iterator<char>());
+    out.assign(istreambuf_iterator<char>(in),
+               istreambuf_iterator<char>());
     return true;
 }
 
-bool writeFile(const std::string& path, const std::vector<uint8_t>& data) {
-    std::ofstream out(path, std::ios::binary);
+bool writeFile(const string& path, const vector<uint8_t>& data) {
+    ofstream out(path, ios::binary);
     if (!out) {
         return false;
     }

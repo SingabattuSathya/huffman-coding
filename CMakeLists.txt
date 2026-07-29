@@ -15,7 +15,8 @@ add_library(huffcore
     src/io/FileIO.cpp
     src/huffman/Frequencies.cpp
     src/huffman/HuffmanTree.cpp
-    src/huffman/CanonicalHuffman.cpp)
+    src/huffman/CanonicalHuffman.cpp
+    src/Encoder.cpp)
 target_include_directories(huffcore PUBLIC src)
 
 add_executable(huff src/main.cpp)
@@ -46,3 +47,7 @@ add_test(NAME huffmantree COMMAND test_huffmantree)
 add_executable(test_canonical tests/test_canonical.cpp)
 target_link_libraries(test_canonical PRIVATE huffcore)
 add_test(NAME canonical COMMAND test_canonical)
+
+add_executable(test_encoder tests/test_encoder.cpp)
+target_link_libraries(test_encoder PRIVATE huffcore)
+add_test(NAME encoder COMMAND test_encoder)

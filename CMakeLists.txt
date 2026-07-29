@@ -10,7 +10,8 @@ endif()
 
 add_executable(huff
     src/main.cpp
-    src/bitio/BitWriter.cpp)
+    src/bitio/BitWriter.cpp
+    src/bitio/BitReader.cpp)
 
 target_include_directories(huff PRIVATE src)
 

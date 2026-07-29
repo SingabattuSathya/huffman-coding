@@ -1,8 +1,10 @@
-# Mini-Gzip: A Huffman-Based File Compressor in C++
+# Huffman File Compressor in C++
 
-> A from-scratch file compression tool that combines **LZ77** and **Canonical Huffman coding** — the same two ideas that power `gzip`, `zip`, and `PNG`.
+> A from-scratch file compression tool built on **Canonical Huffman coding** — one of the two core ideas that power `gzip`, `zip`, and `PNG`.
 >
 > This README is written to be **extremely beginner-friendly**. If you have never heard of compression before, start at the top and read straight through. Every idea is explained with small, worked examples before any code appears.
+>
+> 🌿 **Branches:** This `main` branch implements **pure Huffman coding**. A separate **`LZ77`** branch adds an LZ77 pre-processing stage on top (the full "mini-gzip" recipe). Start here to understand Huffman completely; switch to the `LZ77` branch once you want the extra compression that comes from exploiting repeated sequences.
 
 ---
 
@@ -11,7 +13,7 @@
 1. [What Is This Project?](#1-what-is-this-project)
 2. [What Is Data Compression? (The Big Picture)](#2-what-is-data-compression-the-big-picture)
 3. [How Computers Store Data: Bits and Bytes](#3-how-computers-store-data-bits-and-bytes)
-4. [Part A — Huffman Coding (The Heart of the Project)](#4-part-a--huffman-coding-the-heart-of-the-project)
+4. [Huffman Coding (The Heart of the Project)](#4-huffman-coding-the-heart-of-the-project)
    - [4.1 The Core Idea](#41-the-core-idea)
    - [4.2 Step 1: Count the Frequencies](#42-step-1-count-the-frequencies)
    - [4.3 Step 2: Build the Huffman Tree](#43-step-2-build-the-huffman-tree)
@@ -20,45 +22,42 @@
    - [4.6 Step 5: Decode the Message](#46-step-5-decode-the-message)
    - [4.7 Why Huffman Codes Are Never Ambiguous](#47-why-huffman-codes-are-never-ambiguous)
 5. [Canonical Huffman Codes (The Smart Way to Store the Tree)](#5-canonical-huffman-codes-the-smart-way-to-store-the-tree)
-6. [Part B — LZ77 (Finding Repeated Text)](#6-part-b--lz77-finding-repeated-text)
-7. [Putting It Together: The Mini-Gzip Pipeline](#7-putting-it-together-the-mini-gzip-pipeline)
-8. [Bit-Level I/O: The Part Beginners Get Wrong](#8-bit-level-io-the-part-beginners-get-wrong)
-9. [The File Format](#9-the-file-format)
-10. [Sharing & Transmitting Compressed Files](#10-sharing--transmitting-compressed-files)
-11. [Handling the Tricky Edge Cases](#11-handling-the-tricky-edge-cases)
-12. [Project Structure](#12-project-structure)
-13. [How to Build and Run](#13-how-to-build-and-run)
-14. [Testing and Benchmarks](#14-testing-and-benchmarks)
+6. [Putting It Together: The Compression Pipeline](#6-putting-it-together-the-compression-pipeline)
+7. [Bit-Level I/O: The Part Beginners Get Wrong](#7-bit-level-io-the-part-beginners-get-wrong)
+8. [The File Format](#8-the-file-format)
+9. [Sharing & Transmitting Compressed Files](#9-sharing--transmitting-compressed-files)
+10. [Handling the Tricky Edge Cases](#10-handling-the-tricky-edge-cases)
+11. [Project Structure](#11-project-structure)
+12. [How to Build and Run](#12-how-to-build-and-run)
+13. [Testing and Benchmarks](#13-testing-and-benchmarks)
+14. [Going Further: The LZ77 Branch](#14-going-further-the-lz77-branch)
 15. [Glossary](#15-glossary)
 
 ---
 
 ## 1. What Is This Project?
 
-This project is a **command-line program** — let's call it `mgz` — that can do two things:
+This project is a **command-line program** — let's call it `huff` — that can do two things:
 
 - **Compress** a file: make it smaller so it takes less space on disk.
 - **Decompress** a file: turn the smaller file back into an *exact*, byte-for-byte copy of the original.
 
 ```
-$ mgz compress   report.txt   report.mgz     # 1.0 MB  →  380 KB
-$ mgz decompress report.mgz    restored.txt   # 380 KB  →  1.0 MB (identical to report.txt)
+$ huff compress   report.txt   report.huff     # 1.0 MB  →  600 KB
+$ huff decompress report.huff   restored.txt    # 600 KB  →  1.0 MB (identical to report.txt)
 ```
 
 The golden rule of a compressor is **lossless round-tripping**:
 
 > `decompress(compress(x))` must always equal `x` — every single byte, for *any* file (text, images, PDFs, executables — anything).
 
-We achieve this by combining two famous techniques:
+We achieve this with one famous technique:
 
-| Stage | Name | Job |
-|-------|------|-----|
-| 1 | **LZ77** | Find repeated chunks of data and replace them with short "copy from earlier" instructions. |
-| 2 | **Huffman coding** | Take whatever LZ77 produced and represent frequent things with fewer bits. |
+| Technique | Job |
+|-----------|-----|
+| **Huffman coding** | Represent frequently-occurring bytes with fewer bits and rare bytes with more bits, so the total shrinks. |
 
-This is *exactly* the recipe used by real-world `gzip`. Hence the name **mini-gzip**.
-
-> **New to compression?** Don't worry about LZ77 yet. Huffman coding (Part A) is the heart of the project and is fully understandable on its own. Read that first; LZ77 is a bonus layer on top.
+This is one of the two ideas inside real-world `gzip`. (The other, **LZ77**, lives on a separate branch — see [Section 14](#14-going-further-the-lz77-branch).)
 
 ---
 
@@ -80,11 +79,9 @@ Your friend reads "20a" and mentally expands it back to twenty `a`s. You sent **
 
 > **Compression = describing the same information using fewer symbols by taking advantage of patterns.**
 
-Two kinds of patterns matter for us:
+The pattern that Huffman coding exploits is this:
 
-1. **Some symbols appear more often than others.** In English text, `e` and `space` are extremely common; `q` and `z` are rare. If common symbols get *short* codes and rare symbols get *long* codes, the total shrinks. → This is what **Huffman coding** exploits.
-
-2. **Some sequences repeat.** In `"the cat sat on the mat"`, the word `"the "` appears twice, and `"at"` appears three times. If we can say *"copy that bit from earlier"* instead of repeating it, we save space. → This is what **LZ77** exploits.
+> **Some symbols appear more often than others.** In English text, `e` and `space` are extremely common; `q` and `z` are rare. If common symbols get *short* codes and rare symbols get *long* codes, the total shrinks.
 
 **Lossless vs. lossy:** Our compressor is **lossless** — you get back *exactly* what you put in. (JPEG and MP3 are *lossy* — they throw away detail you won't notice to save more space. We never do that.)
 
@@ -119,7 +116,7 @@ So the 3-character text `"Aa "` is stored as:
 
 ---
 
-## 4. Part A — Huffman Coding (The Heart of the Project)
+## 4. Huffman Coding (The Heart of the Project)
 
 ### 4.1 The Core Idea
 
@@ -273,7 +270,7 @@ void assignCodes(Node* node, std::string path, std::array<std::string,256>& tabl
 }
 ```
 
-> ⚠️ In the *real* project we don't store codes as text strings like `"100"` (that would be huge). We store them as actual bits. Strings are used **here only to make the explanation clear**. See [Section 8](#8-bit-level-io-the-part-beginners-get-wrong).
+> ⚠️ In the *real* project we don't store codes as text strings like `"100"` (that would be huge). We store them as actual bits. Strings are used **here only to make the explanation clear**. See [Section 7](#7-bit-level-io-the-part-beginners-get-wrong).
 
 ### 4.5 Step 4: Encode the Message
 
@@ -387,78 +384,35 @@ The codes are *different* from the tree-walk codes, but they're **just as good**
 
 ---
 
-## 6. Part B — LZ77 (Finding Repeated Text)
-
-Huffman shrinks data by re-coding *individual symbols*. But it can't exploit *repeated sequences*. LZ77 handles those.
-
-**The idea:** as we scan the data, whenever we see a chunk we've *already seen recently*, we replace it with a short instruction: *"copy N bytes starting from D bytes back."* This is called a **back-reference** `(distance, length)`.
-
-**Example.** Consider:
-
-```
-the cat sat on the mat
-```
-
-By the time we reach the second `the `, we've already seen `the ` near the start. Instead of storing those 4 characters again, we emit a back-reference:
-
-```
-the cat sat on (copy 4 chars from 14 back) mat
-                └────── distance=14, length=4 ──────┘
-```
-
-LZ77's output is therefore a stream of two kinds of tokens:
-
-- **Literal** — a single raw byte, e.g. `'t'`, used when there's no useful earlier match.
-- **Match** — a `(distance, length)` pair meaning "copy `length` bytes from `distance` bytes ago."
-
-**Decoding LZ77** is trivial: walk the token stream, copy literals straight to the output, and for each match, copy the referenced bytes from what you've already reconstructed.
-
-**The hard part — finding matches quickly.** Checking every earlier position for a match is O(n²) and far too slow. The professional trick (used by zlib) is a **hash chain**:
-
-1. Hash every 3-byte sequence into a table.
-2. Positions that share a hash are linked together in a chain.
-3. To find a match at the current spot, hash the next 3 bytes, then walk that chain to find the longest match — instead of scanning the whole file.
-
-Key parameters, mirroring DEFLATE:
-
-- **Window size:** 32 KB — matches can reference up to 32,768 bytes back.
-- **Max match length:** 258 bytes.
-- **Min match length:** 3 bytes (shorter matches aren't worth encoding as a reference).
-
-**Why LZ77 + Huffman together?** LZ77 turns the file into a stream of literals and matches. That stream *still* has uneven symbol frequencies (some literals and match-lengths are far more common than others). So we run Huffman on the LZ77 output to squeeze out the remaining redundancy. **LZ77 removes repetition; Huffman removes symbol-frequency waste.** Together they are `gzip`.
-
----
-
-## 7. Putting It Together: The Mini-Gzip Pipeline
+## 6. Putting It Together: The Compression Pipeline
 
 Here is the full journey of your data through the compressor:
 
 ```
                          COMPRESSION
-   ┌─────────────┐   ┌─────────┐   ┌──────────────────┐   ┌──────────┐
-   │  Original   │──▶│  LZ77   │──▶│ Canonical Huffman │──▶│  .mgz    │
-   │   bytes     │   │ (find   │   │ (short codes for  │   │  file    │
-   │             │   │ repeats)│   │  frequent tokens) │   │          │
-   └─────────────┘   └─────────┘   └──────────────────┘   └──────────┘
+   ┌─────────────┐   ┌──────────────────┐   ┌──────────┐
+   │  Original   │──▶│ Canonical Huffman │──▶│  .huff   │
+   │   bytes     │   │ (short codes for  │   │  file    │
+   │             │   │  frequent bytes)  │   │          │
+   └─────────────┘   └──────────────────┘   └──────────┘
 
-                        DECOMPRESSION  (exact reverse)
-   ┌──────────┐   ┌──────────────────┐   ┌─────────┐   ┌─────────────┐
-   │  .mgz    │──▶│ Huffman decode   │──▶│  LZ77   │──▶│  Original   │
-   │  file    │   │ (bits → tokens)  │   │ expand  │   │   bytes     │
-   │          │   │                  │   │ copies  │   │ (identical) │
-   └──────────┘   └──────────────────┘   └─────────┘   └─────────────┘
+                    DECOMPRESSION  (exact reverse)
+   ┌──────────┐   ┌──────────────────┐   ┌─────────────┐
+   │  .huff   │──▶│ Huffman decode   │──▶│  Original   │
+   │  file    │   │ (bits → bytes)   │   │   bytes     │
+   │          │   │                  │   │ (identical) │
+   └──────────┘   └──────────────────┘   └─────────────┘
 ```
 
 1. **Read** the input file into memory as raw bytes.
-2. **LZ77:** scan for repeats, produce a stream of literals + `(distance, length)` matches.
-3. **Count frequencies** of everything in that token stream.
-4. **Build Huffman codes** (canonical) for the tokens.
-5. **Write** a header (magic number, original size, code lengths) + the packed bitstream.
-6. To **decompress:** read the header, rebuild the canonical codes, Huffman-decode back into tokens, then run LZ77 expansion to recover the original bytes.
+2. **Count frequencies** of every byte value.
+3. **Build Huffman codes** (canonical) for those bytes.
+4. **Write** a header (magic number, original size, code lengths) + the packed bitstream.
+5. To **decompress:** read the header, rebuild the canonical codes, then Huffman-decode the bitstream back into the original bytes.
 
 ---
 
-## 8. Bit-Level I/O: The Part Beginners Get Wrong
+## 7. Bit-Level I/O: The Part Beginners Get Wrong
 
 This is the single most important engineering detail. **The #1 mistake beginners make is storing codes as text strings like `"100"`.**
 
@@ -504,13 +458,13 @@ public:
 
 ---
 
-## 9. The File Format
+## 8. The File Format
 
-A compressed `.mgz` file is not just the bitstream — it needs a **header** so the decoder can work standalone (without needing the original around). Here's a clean layout:
+A compressed `.huff` file is not just the bitstream — it needs a **header** so the decoder can work standalone (without needing the original around). Here's a clean layout:
 
 ```
 ┌───────────────────────────────────────────────────────────┐
-│ MAGIC NUMBER   4 bytes   "MGZ1"  — identifies the format     │
+│ MAGIC NUMBER   4 bytes   "HUF1"  — identifies the format     │
 ├───────────────────────────────────────────────────────────┤
 │ FLAGS          1 byte    e.g. bit0 = "stored raw" fallback   │
 ├───────────────────────────────────────────────────────────┤
@@ -525,14 +479,14 @@ A compressed `.mgz` file is not just the bitstream — it needs a **header** so 
 ```
 
 - **Magic number:** so the tool can refuse to "decompress" a file that isn't ours (and detect corruption).
-- **Flags:** small options. The most important is a *"stored raw"* flag — see the next section.
-- **Original size:** solves the padding problem from Section 8.
+- **Flags:** small options. The most important is a *"stored raw"* flag — see [Section 10](#10-handling-the-tricky-edge-cases).
+- **Original size:** solves the padding problem from Section 7.
 - **Code lengths:** thanks to canonical Huffman, we store *lengths*, not the whole tree — compact.
 - **Packed bitstream:** the real compressed payload.
 
 ---
 
-## 10. Sharing & Transmitting Compressed Files
+## 9. Sharing & Transmitting Compressed Files
 
 A natural question: *once I compress a file, can I only decompress it on my own computer — or can I send it to someone else and have them decompress it too?*
 
@@ -566,13 +520,13 @@ If you send *only the packed bits* `100011...`, the friend is helpless: they don
 A proper compressed file is like **flat-pack furniture**: the box contains both the parts *and* the assembly instructions. You never have to phone the factory. Our header *is* those instructions:
 
 ```
-✅ CORRECT — the .mgz file is self-contained:
+✅ CORRECT — the .huff file is self-contained:
 
   ┌─────────────────────────────────────────┐
-  │            output.mgz file                │
+  │            output.huff file               │
   │                                           │
   │   HEADER  (the "instructions"):           │
-  │     • magic number "MGZ1"                 │
+  │     • magic number "HUF1"                 │
   │     • original file size                  │
   │     • the code lengths ──┐                │
   │                          │ everything the │
@@ -590,32 +544,31 @@ Say you compress `report.txt` and send it to a friend.
 **Step 1 — You compress (on your computer):**
 
 ```
-report.txt  ──▶  [ your mgz program ]  ──▶  report.mgz
-  1.0 MB                                      380 KB
+report.txt  ──▶  [ your huff program ]  ──▶  report.huff
+  1.0 MB                                       600 KB
 ```
 
-Your program writes into `report.mgz`: the magic number, the original size (`1,048,576`), the canonical code lengths, and the 380 KB bitstream.
+Your program writes into `report.huff`: the magic number, the original size (`1,048,576`), the canonical code lengths, and the 600 KB bitstream.
 
-**Step 2 — You transmit it.** Send `report.mgz` by **any** method — it's just an ordinary file of bytes:
+**Step 2 — You transmit it.** Send `report.huff` by **any** method — it's just an ordinary file of bytes:
 
 - 📧 Email attachment  💬 Slack / WhatsApp  ☁️ Google Drive / Dropbox  🔗 a download link  🔌 a USB stick
 
-The transport has no idea it's "compressed data" — to it, it's just 380 KB of bytes, as portable as a photo. Nothing about compression is "local."
+The transport has no idea it's "compressed data" — to it, it's just 600 KB of bytes, as portable as a photo. Nothing about compression is "local."
 
 **Step 3 — Your friend decompresses (on *their* computer):**
 
 ```
-report.mgz  ──▶  [ mgz program ]  ──▶  report.txt
-  380 KB                                 1.0 MB  (byte-for-byte identical)
+report.huff  ──▶  [ huff program ]  ──▶  report.txt
+  600 KB                                  1.0 MB  (byte-for-byte identical)
 ```
 
 Using *only* what's inside the file, the decompressor:
 
-1. **Reads the magic number** `"MGZ1"` → confirms it understands the format (and rejects unrelated/corrupt files).
-2. **Reads the original size** → knows to output exactly that many bytes, then stop (this is how it ignores the padding bits from [Section 8](#8-bit-level-io-the-part-beginners-get-wrong)).
+1. **Reads the magic number** `"HUF1"` → confirms it understands the format (and rejects unrelated/corrupt files).
+2. **Reads the original size** → knows to output exactly that many bytes, then stop (this is how it ignores the padding bits from [Section 7](#7-bit-level-io-the-part-beginners-get-wrong)).
 3. **Reads the code lengths** → regenerates the *exact same* canonical Huffman codes you used. This is the payoff of canonical Huffman: the friend rebuilds identical codes from the lengths alone — you never had to send the tree itself.
-4. **Reads the bitstream** and decodes it bit by bit into bytes.
-5. **(With LZ77)** expands any `(distance, length)` back-references by copying earlier bytes.
+4. **Reads the bitstream** and decodes it bit by bit into bytes, until it has produced exactly the original number of bytes.
 
 Out comes a perfect copy of the original. ✓
 
@@ -623,12 +576,12 @@ Out comes a perfect copy of the original. ✓
 
 | They need... | They do **not** need... |
 |---|---|
-| A program that understands the format (your `mgz` tool, or a compatible one) | Your original file |
+| A program that understands the format (your `huff` tool, or a compatible one) | Your original file |
 | | Your computer or your program's memory |
 | | Your Huffman tree (it's rebuilt from the lengths in the header) |
 | | To be online or connected to you |
 
-That's it. Hand them the `.mgz` file and the decompressor, and they are fully independent — exactly like downloading a `.zip` from a website whose server compressed it long ago and has no further involvement.
+That's it. Hand them the `.huff` file and the decompressor, and they are fully independent — exactly like downloading a `.zip` from a website whose server compressed it long ago and has no further involvement.
 
 ### An analogy to make it stick
 
@@ -639,7 +592,7 @@ Compression is like a **secret code with a decoder key**:
 
 ### Two important practical notes
 
-**1. Compatibility.** Your `.mgz` files can be decompressed by *your* program on any operating system (Windows, Mac, Linux — bytes are bytes). They are **not** decompressable by standard `gzip`, because `.mgz` is your own custom format. Making real `gunzip` open your files would require emitting a spec-exact DEFLATE + gzip header — the "real gzip compatibility" stretch goal. For learning and portfolio purposes, your own format is perfect and much easier to debug.
+**1. Compatibility.** Your `.huff` files can be decompressed by *your* program on any operating system (Windows, Mac, Linux — bytes are bytes). They are **not** decompressable by standard `gzip`, because `.huff` is your own custom format. For learning and portfolio purposes, your own format is perfect and much easier to debug.
 
 **2. Compression is not encryption.** The header makes the file *readable by anyone who has the tool* — it does **not** make it *secret*. Compression saves space; it does not protect privacy. If the data must be private in transit, compress **and then** encrypt — and always in that order, because encrypted data looks random and won't compress afterward.
 
@@ -647,7 +600,7 @@ Compression is like a **secret code with a decoder key**:
 
 ---
 
-## 11. Handling the Tricky Edge Cases
+## 10. Handling the Tricky Edge Cases
 
 A "very good" project handles the cases where naive ones crash. These are the classics:
 
@@ -658,23 +611,21 @@ There are no symbols to build a tree from. Handle it explicitly: write a header 
 The Huffman tree is a single node — there's no left/right to assign `0`/`1`, so the code would be "empty" (0 bits), which is meaningless. **Special-case it:** assign that lone symbol a 1-bit code (like `0`), and rely on the stored original size to know how many to emit.
 
 **3. A file that gets *bigger* when compressed.**
-Already-compressed data (a `.jpg`, `.zip`, or random bytes) has no exploitable patterns. Huffman + LZ77 can't shrink it — and the header overhead makes the result *larger*. **Solution:** after compressing, compare sizes. If the "compressed" version is bigger, throw it away and instead store the file **raw**, setting the *"stored raw"* flag in the header. On decompress, that flag tells the decoder to just copy the bytes out. This guarantees you *never* make a file bigger than `original + tiny header`.
+Already-compressed data (a `.jpg`, `.zip`, or random bytes) has no exploitable frequency skew. Huffman can't shrink it — and the header overhead makes the result *larger*. **Solution:** after compressing, compare sizes. If the "compressed" version is bigger, throw it away and instead store the file **raw**, setting the *"stored raw"* flag in the header. On decompress, that flag tells the decoder to just copy the bytes out. This guarantees you *never* make a file bigger than `original + tiny header`.
 
 **4. Very large files** (bigger than RAM).
 Process the file in **blocks/chunks** rather than loading it all at once. Each block is compressed independently and is self-describing. (This also opens the door to compressing blocks in parallel with multiple threads — an impressive performance extension.)
 
 ---
 
-## 12. Project Structure
+## 11. Project Structure
 
 ```
-mini-gzip/
+huffman/
 ├── src/
 │   ├── main.cpp                     # CLI: parse args, dispatch compress/decompress
-│   ├── lz77/
-│   │   ├── HashChain.{h,cpp}        # fast match finder (hash chains)
-│   │   └── Lz77.{h,cpp}             # produce the literal/match token stream
 │   ├── huffman/
+│   │   ├── HuffmanTree.{h,cpp}      # frequency count, build tree, code lengths
 │   │   ├── CanonicalHuffman.{h,cpp} # code lengths → canonical codes
 │   │   └── PackageMerge.{h,cpp}     # (advanced) length-limited codes
 │   ├── bitio/
@@ -683,7 +634,7 @@ mini-gzip/
 │   ├── Encoder.{h,cpp}              # orchestrates compression
 │   └── Decoder.{h,cpp}              # orchestrates decompression
 ├── tests/                           # unit + round-trip + fuzz tests
-├── benchmarks/                      # ratio & speed vs gzip
+├── benchmarks/                      # ratio & speed measurements
 ├── CMakeLists.txt                   # build configuration
 └── README.md
 ```
@@ -691,15 +642,15 @@ mini-gzip/
 **Recommended build order** (always keep it round-tripping at each step):
 
 1. `BitWriter` / `BitReader` — test them in isolation first.
-2. Static Huffman (no LZ77) — get a real file compressing & decompressing. **First milestone: a working compressor.**
+2. Static Huffman: frequency → tree → codes → encode/decode a file. **First milestone: a working compressor.**
 3. Canonical Huffman — store lengths instead of the whole tree.
-4. LZ77 with simple (slow) match finding — feed its output into your Huffman coder. **Milestone: big compression gains.**
-5. Hash-chain match finder — the speed upgrade.
-6. Edge cases, then tests & benchmarks.
+4. Edge cases (empty, single-byte, incompressible).
+5. Tests & benchmarks.
+6. (Advanced) length-limited codes via package-merge.
 
 ---
 
-## 13. How to Build and Run
+## 12. How to Build and Run
 
 This project uses **CMake** (a standard C++ build tool) and requires a **C++17** compiler.
 
@@ -711,8 +662,8 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 
 # 3. Run it
-./build/mgz compress   input.txt   output.mgz
-./build/mgz decompress output.mgz  restored.txt
+./build/huff compress   input.txt   output.huff
+./build/huff decompress output.huff restored.txt
 
 # 4. Verify the round-trip is perfect (should print nothing = identical)
 diff input.txt restored.txt && echo "Round-trip OK ✓"
@@ -721,14 +672,14 @@ diff input.txt restored.txt && echo "Round-trip OK ✓"
 Suggested CLI:
 
 ```
-mgz compress   <input> <output>     Compress <input> into <output>
-mgz decompress <input> <output>     Decompress <input> into <output>
-mgz --help                          Show usage
+huff compress   <input> <output>     Compress <input> into <output>
+huff decompress <input> <output>     Decompress <input> into <output>
+huff --help                          Show usage
 ```
 
 ---
 
-## 14. Testing and Benchmarks
+## 13. Testing and Benchmarks
 
 **Correctness is everything** in a compressor. A single wrong bit corrupts the whole file. Test aggressively:
 
@@ -739,13 +690,36 @@ mgz --help                          Show usage
 
 **Benchmarks** turn a project into a portfolio piece. Measure on a standard corpus (e.g. the **Canterbury** or **Silesia** corpus) and report:
 
-| File | Original | mini-gzip | Ratio | gzip | Notes |
-|------|----------|-----------|-------|------|-------|
-| `alice.txt` | 152 KB | 61 KB | 2.49× | 54 KB | text compresses well |
-| `image.bmp` | 1.0 MB | 780 KB | 1.28× | 760 KB | |
+| File | Original | huff | Ratio | gzip | Notes |
+|------|----------|------|-------|------|-------|
+| `alice.txt` | 152 KB | 88 KB | 1.73× | 54 KB | pure Huffman ≈ per-byte entropy |
+| `image.bmp` | 1.0 MB | 920 KB | 1.09× | 760 KB | |
 | `random.bin` | 500 KB | 500 KB | 1.00× | 500 KB | stored raw (incompressible) |
 
-You won't *beat* `gzip` (it's decades of tuning), but landing within ~10–20% shows you understand the real thing. Also report an **entropy analysis**: compare your achieved bits/symbol against the theoretical minimum (Shannon entropy) to prove you're near-optimal.
+Pure Huffman can only exploit *per-byte frequency* — it can't capture repeated sequences, so it won't match `gzip`. That's expected, and it's exactly the gap the **`LZ77` branch** closes (see next section). Also report an **entropy analysis**: compare your achieved bits/symbol against the theoretical minimum (Shannon entropy) to prove you're near-optimal *for byte-level coding*.
+
+---
+
+## 14. Going Further: The LZ77 Branch
+
+Pure Huffman coding (this branch) has one fundamental limit: it looks at **one byte at a time**. It can give common bytes short codes, but it *cannot* notice that a whole phrase like `"the "` repeats over and over. To capture repetition, you need a second technique.
+
+That technique is **LZ77**, and it lives on the **`LZ77` branch** of this repository:
+
+```bash
+git checkout LZ77
+```
+
+LZ77 scans the data and replaces repeated sequences with short *back-references* — `(distance, length)` pairs meaning "copy `length` bytes from `distance` bytes ago." You then run Huffman on top of LZ77's output. The combination is:
+
+> **LZ77 removes repetition → Huffman removes symbol-frequency waste.**
+
+Together, they are essentially the **DEFLATE** algorithm inside real `gzip`, `zip`, and `PNG`. The `LZ77` branch contains the full explanation, the extended pipeline, and the additional file-format details.
+
+**Which branch should I read?**
+
+- **`main` (this one):** learn Huffman coding completely, on its own. Simpler, fully self-contained, the right place to start.
+- **`LZ77`:** the full "mini-gzip" — Huffman *plus* LZ77 — for significantly better compression and a deeper understanding of how real compressors work.
 
 ---
 
@@ -761,10 +735,8 @@ You won't *beat* `gzip` (it's decades of tuning), but landing within ~10–20% s
 | **Prefix property** | No code is the start of another code → decoding is unambiguous. |
 | **Min-heap / priority queue** | Structure that always returns the smallest item first; used to build the tree. |
 | **Canonical Huffman** | A scheme where only code *lengths* need storing; codes are regenerated by a fixed rule. |
-| **LZ77** | Compression that replaces repeated sequences with `(distance, length)` back-references. |
-| **Back-reference** | A "copy N bytes from D bytes ago" instruction. |
-| **Literal** | A single raw byte in the token stream (as opposed to a match). |
-| **DEFLATE** | The LZ77 + Huffman algorithm inside `gzip`, `zip`, and `PNG`. |
+| **DEFLATE** | The LZ77 + Huffman algorithm inside `gzip`, `zip`, and `PNG` (see the `LZ77` branch). |
+| **LZ77** | Compression that replaces repeated sequences with `(distance, length)` back-references (see the `LZ77` branch). |
 | **Bitstream** | A continuous sequence of bits (not aligned to byte boundaries). |
 | **Padding** | Extra zero bits added to fill the final byte; ignored on decode via the stored size. |
 | **Entropy** | The theoretical minimum average bits per symbol (Shannon's limit). |
@@ -772,4 +744,4 @@ You won't *beat* `gzip` (it's decades of tuning), but landing within ~10–20% s
 
 ---
 
-*Happy compressing! Start with the BitWriter and static Huffman, get a real file to round-trip, and build outward from there. Every big compressor started exactly where you are now.*
+*Happy compressing! Start with the BitWriter and static Huffman, get a real file to round-trip, and build outward from there. When you're ready for more compression, check out the `LZ77` branch.*

@@ -43,10 +43,16 @@ static std::vector<uint8_t> compressBytes(const std::vector<uint8_t>& input) {
 }
 
 static void testHeaderShape() {
-    std::vector<uint8_t> input = bytesOf("BCAADDDCCACACAC");
+    // Use an input large and repetitive enough that Huffman beats raw storage,
+    // so we get the full Huffman header (with the 256-byte code-length table).
+    std::string text;
+    for (int i = 0; i < 500; i++) {
+        text += "aaaabbbbcccc";
+    }
+    std::vector<uint8_t> input = bytesOf(text);
     std::vector<uint8_t> out = compressBytes(input);
 
-    // Header must be at least magic + flags + size + 256 length bytes.
+    // Header is magic + flags + size + 256 length bytes.
     size_t headerSize = MAGIC_SIZE + 1 + 8 + NUM_SYMBOLS;
     assert(out.size() >= headerSize);
 
@@ -55,7 +61,7 @@ static void testHeaderShape() {
         assert(out[i] == static_cast<uint8_t>(MAGIC[i]));
     }
 
-    // Flags: stored-raw is not used yet.
+    // This input compresses, so the Huffman path is used (not stored raw).
     assert((out[MAGIC_SIZE] & FLAG_STORED_RAW) == 0);
 
     // Original size field.

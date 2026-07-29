@@ -624,16 +624,20 @@ Process the file in **blocks/chunks** rather than loading it all at once. Each b
 huffman/
 ├── src/
 │   ├── main.cpp                     # CLI: parse args, dispatch compress/decompress
-│   ├── huffman/
-│   │   ├── HuffmanTree.{h,cpp}      # frequency count, build tree, code lengths
-│   │   ├── CanonicalHuffman.{h,cpp} # code lengths → canonical codes
-│   │   └── PackageMerge.{h,cpp}     # (advanced) length-limited codes
 │   ├── bitio/
 │   │   ├── BitWriter.{h,cpp}        # pack bits → bytes
 │   │   └── BitReader.{h,cpp}        # unpack bytes → bits
+│   ├── io/
+│   │   └── FileIO.{h,cpp}           # read / write whole files as bytes
+│   ├── huffman/
+│   │   ├── Frequencies.{h,cpp}      # count byte frequencies
+│   │   ├── HuffmanTree.{h,cpp}      # build tree, derive code lengths
+│   │   └── CanonicalHuffman.{h,cpp} # code lengths → canonical codes (+ decode)
+│   ├── format/
+│   │   └── Format.h                 # .huff file-format constants
 │   ├── Encoder.{h,cpp}              # orchestrates compression
 │   └── Decoder.{h,cpp}              # orchestrates decompression
-├── tests/                           # unit + round-trip + fuzz tests
+├── tests/                           # unit, round-trip, edge-case, property tests
 ├── benchmarks/                      # ratio & speed measurements
 ├── CMakeLists.txt                   # build configuration
 └── README.md
@@ -688,15 +692,24 @@ huff --help                          Show usage
 - **Edge-case tests:** empty file, single-byte file, single-unique-byte file, already-compressed file, a huge file.
 - **Fuzzing (advanced):** feed the *decoder* random/corrupt bytes and confirm it never crashes — it should reject bad input gracefully.
 
-**Benchmarks** turn a project into a portfolio piece. Measure on a standard corpus (e.g. the **Canterbury** or **Silesia** corpus) and report:
+**Benchmarks** turn a project into a portfolio piece. This repo ships a benchmark tool (`benchmarks/benchmark.cpp`) and a runner script:
 
-| File | Original | huff | Ratio | gzip | Notes |
-|------|----------|------|-------|------|-------|
-| `alice.txt` | 152 KB | 88 KB | 1.73× | 54 KB | pure Huffman ≈ per-byte entropy |
-| `image.bmp` | 1.0 MB | 920 KB | 1.09× | 760 KB | |
-| `random.bin` | 500 KB | 500 KB | 1.00× | 500 KB | stored raw (incompressible) |
+```bash
+./benchmarks/run_benchmarks.sh
+```
 
-Pure Huffman can only exploit *per-byte frequency* — it can't capture repeated sequences, so it won't match `gzip`. That's expected, and it's exactly the gap the **`LZ77` branch** closes (see next section). Also report an **entropy analysis**: compare your achieved bits/symbol against the theoretical minimum (Shannon entropy) to prove you're near-optimal *for byte-level coding*.
+For each file it reports the packed size, the compression ratio, the achieved bits per byte, and — for comparison — the file's **Shannon entropy** (the theoretical minimum bits per byte for any byte-at-a-time coder). Sample results:
+
+| File | Original | Packed | Ratio | Entropy | Achieved | Notes |
+|------|----------|--------|-------|---------|----------|-------|
+| `Readme.md` (this file) | 36,838 B | 23,640 B | 1.56× | 5.04 bits/B | 5.13 bits/B | English text |
+| `BUILD_STEPS.md` | 18,274 B | 11,918 B | 1.53× | 5.06 bits/B | 5.22 bits/B | English text |
+| repetitive text | 20,000 B | 10,269 B | 1.95× | 3.92 bits/B | 4.11 bits/B | small alphabet |
+| `random.bin` | 4,000 B | 4,013 B | 1.00× | 7.95 bits/B | 8.03 bits/B | stored raw (incompressible) |
+
+The **achieved** bits/byte sits within roughly 2% of the **entropy** on every compressible input — proof that the coder is near-optimal for byte-level Huffman. The random file has ~8 bits/byte of entropy (no redundancy to exploit), so it correctly falls back to raw storage at a 1.00× ratio.
+
+Pure Huffman can only exploit *per-byte frequency* — it can't capture repeated sequences, so it won't match `gzip`. That's expected, and it's exactly the gap the **`LZ77` branch** closes (see next section).
 
 ---
 

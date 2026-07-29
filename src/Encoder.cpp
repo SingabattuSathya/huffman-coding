@@ -23,6 +23,40 @@ void appendUint64(vector<uint8_t>& out, uint64_t value) {
     }
 }
 
+// Write the common header: magic, flags, original size.
+void appendHeader(vector<uint8_t>& out, uint8_t flags, uint64_t originalSize) {
+    out.insert(out.end(), MAGIC, MAGIC + MAGIC_SIZE);
+    out.push_back(flags);
+    appendUint64(out, originalSize);
+}
+
+// Compress with Huffman: header + code lengths + packed bitstream.
+vector<uint8_t> huffmanEncode(const vector<uint8_t>& data) {
+    CodeLengths lengths = buildCodeLengths(countFrequencies(data));
+    CanonicalCode code(lengths);
+
+    BitWriter writer;
+    for (uint8_t byte : data) {
+        const Code& c = code.codeFor(byte);
+        writer.writeBits(c.bits, c.length);
+    }
+    writer.flush();
+
+    vector<uint8_t> out;
+    appendHeader(out, 0, data.size());
+    out.insert(out.end(), lengths.begin(), lengths.end());
+    out.insert(out.end(), writer.bytes().begin(), writer.bytes().end());
+    return out;
+}
+
+// Store the data as-is behind a small header, for input that won't compress.
+vector<uint8_t> rawStore(const vector<uint8_t>& data) {
+    vector<uint8_t> out;
+    appendHeader(out, FLAG_STORED_RAW, data.size());
+    out.insert(out.end(), data.begin(), data.end());
+    return out;
+}
+
 }  // namespace
 
 bool compress(const string& inPath, const string& outPath) {
@@ -31,26 +65,13 @@ bool compress(const string& inPath, const string& outPath) {
         return false;
     }
 
-    CodeLengths lengths = buildCodeLengths(countFrequencies(data));
-    CanonicalCode code(lengths);
+    // Try Huffman, but fall back to storing raw if that ends up larger. This
+    // also covers empty and single-symbol files, which barely compress.
+    vector<uint8_t> encoded = huffmanEncode(data);
+    vector<uint8_t> raw = rawStore(data);
+    const vector<uint8_t>& best = raw.size() < encoded.size() ? raw : encoded;
 
-    // Pack the input into a bitstream using each byte's canonical code.
-    BitWriter writer;
-    for (uint8_t byte : data) {
-        const Code& c = code.codeFor(byte);
-        writer.writeBits(c.bits, c.length);
-    }
-    writer.flush();
-
-    // Assemble the output: header first, then the packed bits.
-    vector<uint8_t> out;
-    out.insert(out.end(), MAGIC, MAGIC + MAGIC_SIZE);
-    out.push_back(0);                          // flags (stored-raw comes later)
-    appendUint64(out, data.size());
-    out.insert(out.end(), lengths.begin(), lengths.end());
-    out.insert(out.end(), writer.bytes().begin(), writer.bytes().end());
-
-    return writeFile(outPath, out);
+    return writeFile(outPath, best);
 }
 
 }  // namespace huff

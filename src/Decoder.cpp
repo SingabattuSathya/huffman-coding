@@ -33,9 +33,9 @@ bool decompress(const string& inPath, const string& outPath) {
         return false;
     }
 
-    // The header is magic + flags + size + one length byte per symbol.
-    size_t headerSize = MAGIC_SIZE + 1 + 8 + NUM_SYMBOLS;
-    if (data.size() < headerSize) {
+    // Every file starts with magic + flags + original size.
+    size_t baseHeader = MAGIC_SIZE + 1 + 8;
+    if (data.size() < baseHeader) {
         return false;   // too short to even hold a header
     }
 
@@ -49,10 +49,20 @@ bool decompress(const string& inPath, const string& outPath) {
     uint64_t originalSize = readUint64(data, pos);
     pos += 8;
 
-    // (The stored-raw flag is handled in a later step.)
-    (void)flags;
+    // Stored-raw files keep the original bytes verbatim after the header.
+    if (flags & FLAG_STORED_RAW) {
+        if (data.size() - pos != originalSize) {
+            return false;   // payload doesn't match the stated size
+        }
+        vector<uint8_t> output(data.begin() + pos, data.end());
+        return writeFile(outPath, output);
+    }
 
-    // Read the code lengths and rebuild the same canonical codes the encoder used.
+    // Otherwise it's Huffman: a 256-byte code-length table, then the bitstream.
+    if (data.size() < pos + NUM_SYMBOLS) {
+        return false;
+    }
+
     CodeLengths lengths{};
     for (int i = 0; i < NUM_SYMBOLS; i++) {
         lengths[i] = data[pos + i];

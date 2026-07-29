@@ -11,7 +11,9 @@ endif()
 # Shared code, reused by the huff tool and the tests.
 add_library(huffcore
     src/bitio/BitWriter.cpp
-    src/bitio/BitReader.cpp)
+    src/bitio/BitReader.cpp
+    src/io/FileIO.cpp
+    src/huffman/Frequencies.cpp)
 target_include_directories(huffcore PUBLIC src)
 
 add_executable(huff src/main.cpp)
@@ -30,3 +32,7 @@ enable_testing()
 add_executable(test_bitio tests/test_bitio.cpp)
 target_link_libraries(test_bitio PRIVATE huffcore)
 add_test(NAME bitio COMMAND test_bitio)
+
+add_executable(test_frequencies tests/test_frequencies.cpp)
+target_link_libraries(test_frequencies PRIVATE huffcore)
+add_test(NAME frequencies COMMAND test_frequencies)

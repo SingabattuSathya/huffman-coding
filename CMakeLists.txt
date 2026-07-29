@@ -60,3 +60,7 @@ add_test(NAME roundtrip COMMAND test_roundtrip)
 add_executable(test_edgecases tests/test_edgecases.cpp)
 target_link_libraries(test_edgecases PRIVATE huffcore)
 add_test(NAME edgecases COMMAND test_edgecases)
+
+add_executable(test_property tests/test_property.cpp)
+target_link_libraries(test_property PRIVATE huffcore)
+add_test(NAME property COMMAND test_property)

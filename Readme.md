@@ -3,6 +3,8 @@
 > A from-scratch file compression tool that combines **LZ77** and **Canonical Huffman coding** — the same two ideas that power `gzip`, `zip`, and `PNG`.
 >
 > This README is written to be **extremely beginner-friendly**. If you have never heard of compression before, start at the top and read straight through. Every idea is explained with small, worked examples before any code appears.
+>
+> 🌿 **You are on the `LZ77` branch — the full "mini-gzip" (Huffman + LZ77).** If you're new to compression and want to understand Huffman coding on its own *first*, start on the **`main`** branch (`git checkout main`), which implements pure Huffman with no LZ77. This branch adds LZ77 on top for significantly better compression.
 
 ---
 
